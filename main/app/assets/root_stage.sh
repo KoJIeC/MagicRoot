@@ -5,8 +5,8 @@
 #   - manager registration is verified by an actual kernel-fd check
 #     (`readlink /proc/<pid>/fd/* | grep ksu`), retried once, and finally
 #     repaired with an optional KernelSU soft-reboot;
-#   - manager registration belongs to the matching manager's late-load path;
-#     MagicRoot never chmods/renames packages.list or edits PackageManager data;
+#   - the packages.list crown trigger chmods the file first and restores it on
+#     failure (safer variant);
 #   - `debug set-manager` failures caused by CONFIG_KSU_DEBUG are classified as
 #     "auto-recognition is normal" instead of a hard failure;
 #   - the manager data directory can be snapshotted for repair runs;
@@ -17,7 +17,7 @@
 #   resukisu = BakaSU (default):   extracted ksud, com.resukisu.resukisu,
 #                                  kernel dynamic-manager
 #   official = official KernelSU:  $D/ksud, me.weishu.kernelsu,
-#                                  late-load package recognition
+#                                  packages.list crown + debug set-manager
 # Flavor comes from MAGICROOT_KSU_FLAVOR (exported by run.sh) or $D/ksu_flavor.
 set -u
 D=/data/local/tmp/magic
@@ -33,38 +33,27 @@ CTX=$(cat /proc/self/attr/current 2>/dev/null || echo "unknown")
 ENF=$(getenforce 2>/dev/null || echo "unknown")
 FLAVOR=${MAGICROOT_KSU_FLAVOR:-$(cat "$D/ksu_flavor" 2>/dev/null | tr -d '\r\n')}
 case "$FLAVOR" in
-    resukisu|fina|kernelsu|sukisu|next|nova|maplesu) ;;
+    resukisu|fina|kernelsu|sukisu|next) ;;
     official|bakasu) FLAVOR=resukisu ;;
     *) FLAVOR=kernelsu ;;
 esac
 # Per-flavor manager package / label / expected kernel version+uapi table.
 case "$FLAVOR" in
     resukisu)
-        MGR=${MAGICROOT_KSU_PKG:-com.resukisu.resukisu}
-        MANAGER_LABEL=BakaSU
-        EXPECT_KVER=""; EXPECT_UAPI=6 ;;
+        MGR=com.resukisu.resukisu; MANAGER_LABEL=BakaSU
+        EXPECT_KVER=35252; EXPECT_UAPI=6 ;;
     fina)
-        MGR=${MAGICROOT_KSU_PKG:-me.yuki.fina}; MANAGER_LABEL=FinaSU
+        MGR=me.yuki.fina; MANAGER_LABEL=FinaSU
         EXPECT_KVER=33074; EXPECT_UAPI=6 ;;
     kernelsu)
-        MGR=${MAGICROOT_KSU_PKG:-me.weishu.kernelsu}; MANAGER_LABEL=KernelSU
+        MGR=me.weishu.kernelsu; MANAGER_LABEL=KernelSU
         EXPECT_KVER=32680; EXPECT_UAPI=5 ;;
     sukisu)
-        MGR=${MAGICROOT_KSU_PKG:-com.sukisu.ultra}; MANAGER_LABEL=SukiSU
+        MGR=com.sukisu.ultra; MANAGER_LABEL=SukiSU
         EXPECT_KVER=41068; EXPECT_UAPI=6 ;;
     next)
-        MGR=${MAGICROOT_KSU_PKG:-com.rifsxd.ksunext}; MANAGER_LABEL=KernelSU-Next
+        MGR=com.rifsxd.ksunext; MANAGER_LABEL=KernelSU-Next
         EXPECT_KVER=33355; EXPECT_UAPI=5 ;;
-    nova)
-        # SukiSU Nova is the successor line but a *separate* package; its
-        # versionCode (30000/35000) can be lower than SukiSU Ultra's 41xxx.
-        # Never infer the flavour from versionCode.
-        MGR=${MAGICROOT_KSU_PKG:-com.sukisu.nova}; MANAGER_LABEL="SukiSU Nova"
-        EXPECT_KVER=30000; EXPECT_UAPI=6 ;;
-    maplesu)
-        # MapleSU 5.2.0 reports "ksud 32650 (uapi: 7)".
-        MGR=${MAGICROOT_KSU_PKG:-dev.maplesu.manager}; MANAGER_LABEL=MapleSU
-        EXPECT_KVER=32650; EXPECT_UAPI=7 ;;
 esac
 # run.sh exported the expected version/uapi for the active kernel profile.
 [ -n "${MAGICROOT_EXPECT_KVER:-}" ] && EXPECT_KVER=$MAGICROOT_EXPECT_KVER
@@ -83,7 +72,9 @@ if [ -z "$KSUD_SRC" ] || [ ! -f "$KSUD_SRC" ]; then
         exit 12
     fi
 fi
-REPAIR=0
+REPAIR=${MAGICROOT_REPAIR:-0}
+[ -f "$D/soft_reboot_repair" ] && REPAIR=1
+case "$REPAIR" in 1) ;; *) REPAIR=0 ;; esac
 MGR_WAIT=${MAGICROOT_MANAGER_CONNECT_WAIT:-10}
 case "$MGR_WAIT" in ''|*[!0-9]*) MGR_WAIT=10 ;; esac
 [ "$MGR_WAIT" -ge 30 ] 2>/dev/null && MGR_WAIT=30
@@ -102,7 +93,7 @@ if [ -d /sys/fs/pstore ] && [ -n "$(ls /sys/fs/pstore 2>/dev/null)" ]; then
         echo "ROOT_STAGE_PSTORE_EXPORT=/sdcard/Download/MagicRoot/pstore-last"
     fi
 fi
-log "ROOT_STAGE_FLAVOR=$FLAVOR manager=$MGR label=$MANAGER_LABEL ksud_src=$KSUD_SRC"
+log "ROOT_STAGE_FLAVOR=$FLAVOR manager=$MGR label=$MANAGER_LABEL ksud_src=$KSUD_SRC repair=$REPAIR"
 grep '^Uid:' /proc/self/status 2>/dev/null || true
 ls -ld "$ADB" 2>&1 || true
 
@@ -184,7 +175,7 @@ KSU_DEBUG_INFO=$("$ADB/ksud" debug info 2>/dev/null | tr '\n' '|')
 echo "ROOT_STAGE_KSUD_VERSION=$KSUD_VERSION"
 echo "ROOT_STAGE_KSU_DEBUG_INFO=$KSU_DEBUG_INFO"
 # Parse field-by-field: the greedy ".*version:" match used to pick
-# "uapi_version: 6" instead of the leading "version: <manager build>".
+# "uapi_version: 6" instead of the leading "version: 35252".
 KSU_KERNEL_VERSION=$(printf '%s\n' "$KSU_DEBUG_INFO" | tr '|' '\n' \
     | sed -n 's/^version: *\([0-9][0-9]*\).*/\1/p' | head -1)
 KSU_UAPI=$(printf '%s\n' "$KSU_DEBUG_INFO" | tr '|' '\n' \
@@ -192,8 +183,7 @@ KSU_UAPI=$(printf '%s\n' "$KSU_DEBUG_INFO" | tr '|' '\n' \
 echo "ROOT_STAGE_KERNEL_VERSION=${KSU_KERNEL_VERSION:-unknown} UAPI=${KSU_UAPI:-unknown} EXPECTED_FLAVOR=$FLAVOR"
 echo "ROOT_STAGE_EXPECTED_FLAVOR=$FLAVOR version=$EXPECT_KVER uapi=$EXPECT_UAPI"
 MISMATCH=0
-if [ -n "$EXPECT_KVER" ] && [ -n "$KSU_KERNEL_VERSION" ] &&
-   [ "$KSU_KERNEL_VERSION" != "$EXPECT_KVER" ]; then
+if [ -n "$KSU_KERNEL_VERSION" ] && [ "$KSU_KERNEL_VERSION" != "$EXPECT_KVER" ]; then
     warn "kernel_version_mismatch flavor=$FLAVOR actual=$KSU_KERNEL_VERSION expected=$EXPECT_KVER"
     MISMATCH=1
 fi
@@ -234,6 +224,8 @@ fi
 
 SU_COMPAT=${MAGICROOT_SU_COMPAT:-$(cat "$D/su_compat" 2>/dev/null || echo 1)}
 case "$SU_COMPAT" in 0) ;; *) SU_COMPAT=1 ;; esac
+SU_OVERLAY=${MAGICROOT_SU_OVERLAY:-$(cat "$D/su_overlay" 2>/dev/null || echo 0)}
+case "$SU_OVERLAY" in 1) ;; *) SU_OVERLAY=0 ;; esac
 ADB_ROOT=${MAGICROOT_ADB_ROOT:-0}
 case "$ADB_ROOT" in 1) ;; *) ADB_ROOT=0 ;; esac
 SU_ENTRY=${MAGICROOT_SU_ENTRY:-1}
@@ -243,9 +235,13 @@ case "$KERNEL_UMOUNT" in 1) ;; *) KERNEL_UMOUNT=0 ;; esac
 SELINUX_HIDE=${MAGICROOT_SELINUX_HIDE:-1}
 case "$SELINUX_HIDE" in 1) ;; *) SELINUX_HIDE=0 ;; esac
 echo "SU_COMPAT=$SU_COMPAT"
+echo "SU_OVERLAY=$SU_OVERLAY"
 echo "KERNEL_UMOUNT=$KERNEL_UMOUNT"
 echo "SELINUX_HIDE=$SELINUX_HIDE"
 
+if [ -f "$D/su_optional.sh" ]; then
+    sh "$D/su_optional.sh" disable >/dev/null 2>&1 || true
+fi
 chmod 666 /dev/ksu /dev/ksu_driver 2>/dev/null || true
 apply_feature() {
     _feature="$1"
@@ -334,11 +330,9 @@ TARGET_PKG=""
 if pm path "$MGR" >/dev/null 2>&1; then
     TARGET_PKG="$MGR"
 else
-    for pkg in "$MGR" com.resukisu.resukisu.dev com.resukisu.resukisu.debug \
-               com.resukisu.resukisu.canary com.resukisu.resukisu.beta \
-               com.resukisu.resukisu.ci me.weishu.kernelsu com.rifsxd.ksunext \
+    for pkg in "$MGR" me.weishu.kernelsu com.rifsxd.ksunext \
                com.resukisu.resukisu com.sukisu.ultra com.sukisu.ultra.g \
-               com.sukisu.nova dev.maplesu.manager me.yuki.fina; do
+               me.yuki.fina; do
         if pm path "$pkg" >/dev/null 2>&1; then
             TARGET_PKG="$pkg"
             break
@@ -363,18 +357,10 @@ APK_PATH=""
 if [ -s "$D/manager_sig" ]; then
     _sig_line=$(head -1 "$D/manager_sig" 2>/dev/null)
     set -- $_sig_line
-    if [ "${1:-}" = "$FLAVOR" ] && [ "$#" -ge 4 ] && [ "${2:-}" = "$TARGET_PKG" ] &&
-       [ -n "${3:-}" ] && [ -n "${4:-}" ]; then
-        SIG_SIZE=$3
-        SIG_HASH=$4
+    if [ "${1:-}" = "$FLAVOR" ] && [ -n "${2:-}" ] && [ -n "${3:-}" ]; then
+        SIG_SIZE=$2
+        SIG_HASH=$3
         SIG_SOURCE=app-package-manager
-    elif [ "${1:-}" = "$FLAVOR" ] && [ "$#" -eq 3 ] && [ -n "${2:-}" ] && [ -n "${3:-}" ]; then
-        # Legacy tuple without package name: only accept when the canonical
-        # package was resolved, never for a dev alias.
-        case "$TARGET_PKG" in
-            *".dev"|*".debug"|*".canary"|*".beta"|*".ci") ;;
-            *) SIG_SIZE=$2; SIG_HASH=$3; SIG_SOURCE=app-package-manager-legacy ;;
-        esac
     fi
 fi
 if [ -n "$APK_PATH" ] && [ -f "$APK_PATH" ]; then
@@ -409,11 +395,6 @@ register_manager() {
         return 1
     fi
     DM_SUPPORTED=0
-    DM_FINA=0
-    # Manager recognition is owned by `ksud late-load --package-name` and the
-    # selected manager's own userspace.  Never chmod or rename packages.list;
-    # PackageManager state is read-only for MagicRoot.
-    echo "ROOT_STAGE_PACKAGES=untouched"
     # Portable capability probe over the KernelSU-family userspace variants.
     #   1) kernel dynamic-manager set-apk   (BakaSU / ReSukiSU 4.2.x)
     #   2) dynamic-manager set-apk / set    (older/top-level variants)
@@ -433,35 +414,6 @@ register_manager() {
             "$ADB/ksud" dynamic-manager set "$SIG_SIZE" "$SIG_HASH" >>"$MARK/manager_add.log" 2>&1 || true
         fi
         echo "ROOT_STAGE_DYNAMIC_MANAGER_GET=$("$ADB/ksud" dynamic-manager get 2>&1 | tr '\n' ' ')"
-    elif "$ADB/ksud" dynamic --help >/dev/null 2>&1; then
-        # FinaSU 1.5+ persists signs[] and authorized uids[] separately.
-        # Registering the APK signature alone leaves the manager unauthorized.
-        DM_SUPPORTED=1
-        DM_FINA=1
-        echo "ROOT_STAGE_MANAGER_CMD=fina-dynamic"
-        _dm_vcode=$(dumpsys package "$TARGET_PKG" 2>/dev/null |
-            sed -n 's/.*versionCode=\([0-9][0-9]*\).*/\1/p' | head -1)
-        if [ -n "$_dm_vcode" ]; then
-            "$ADB/ksud" dynamic set-apk --version-code "$_dm_vcode" "$APK_PATH" >>"$MARK/manager_add.log" 2>&1
-        else
-            "$ADB/ksud" dynamic set-apk "$APK_PATH" >>"$MARK/manager_add.log" 2>&1
-        fi
-        _dm_set_rc=$?
-        echo "ROOT_STAGE_DYNAMIC_SET_RC=$_dm_set_rc version_code=${_dm_vcode:-unknown}"
-        _dm_appid=$(cmd package list packages -U "$TARGET_PKG" 2>/dev/null |
-            sed -n 's/.*uid:\([0-9][0-9]*\).*/\1/p' | head -1)
-        if [ -z "$_dm_appid" ]; then
-            _dm_appid=$(dumpsys package "$TARGET_PKG" 2>/dev/null |
-                sed -n 's/.*appId=\([0-9][0-9]*\).*/\1/p; s/.*userId=\([0-9][0-9]*\).*/\1/p' | head -1)
-        fi
-        if [ "$_dm_set_rc" = "0" ] && [ -n "$_dm_appid" ]; then
-            "$ADB/ksud" dynamic grant "$_dm_appid" >>"$MARK/manager_add.log" 2>&1
-            _dm_grant_rc=$?
-        else
-            _dm_grant_rc=1
-        fi
-        echo "ROOT_STAGE_DYNAMIC_GRANT_RC=$_dm_grant_rc appid=${_dm_appid:-unknown}"
-        echo "ROOT_STAGE_DYNAMIC_LIST=$("$ADB/ksud" dynamic list 2>&1 | tr '\n' '|')"
     fi
     MGR_LIST_SUPPORTED=0
     if "$ADB/ksud" manager --help >/dev/null 2>&1; then
@@ -496,9 +448,22 @@ register_manager() {
         fi
         echo "ROOT_STAGE_DYNAMIC_MANAGER=present size=$(wc -c < "$DM_FILE" 2>/dev/null)"
     fi
-    # No packages.list rename trigger: late-load owns manager recognition.
-    # Dynamic-manager commands above are userspace registration only and never
-    # alter PackageManager's package database.
+    # packages.list crowning trigger: chmod first, restore on failure.
+    if [ -f /data/system/packages.list ]; then
+        chmod 644 /data/system/packages.list 2>/dev/null || true
+        if mv /data/system/packages.list /data/system/packages.list.magicroot 2>/dev/null; then
+            if ! mv /data/system/packages.list.magicroot /data/system/packages.list 2>/dev/null; then
+                if [ -e /data/system/packages.list.magicroot ]; then
+                    cp -f /data/system/packages.list.magicroot /data/system/packages.list 2>/dev/null || true
+                fi
+                warn "packages_list_restore_failed"
+            fi
+            echo "ROOT_STAGE_CROWN_TRIGGER=packages_list"
+        else
+            warn "packages_list_rename_failed"
+        fi
+        sleep 2
+    fi
     # debug set-manager is the official-KernelSU path; on builds without
     # CONFIG_KSU_DEBUG it is expected to fail and treated as normal
     # auto-recognition.
@@ -520,7 +485,6 @@ register_manager() {
     else
         echo "ROOT_STAGE_MANAGER_LIST=skipped(no manager subcommand; dynamic-manager path used)"
     fi
-    echo "ROOT_STAGE_PACKAGES=untouched_verified"
     echo "ROOT_STAGE_DYNAMIC_MANAGER_SUPPORTED=$DM_SUPPORTED"
     return 0
 }
@@ -618,13 +582,20 @@ if [ -d "$ADB/ksu" ]; then
     fi
 fi
 
-# Only the explicit Tools action may restart zygote; never schedule stop/start.
-echo "ROOT_STAGE_SOFT_REBOOT_REPAIR=disabled reason=use_explicit_zygote_hotfix"
+# Soft-reboot repair (reference post.sh ONEKEY_REPAIR): kernel module stays
+# live, framework restarts, manager reconnects on next launch.
+if [ "$REPAIR" = "1" ]; then
+    echo "ROOT_STAGE_SOFT_REBOOT_REPAIR=scheduled"
+    nohup sh -c 'sleep 15; /data/adb/ksud soft-reboot >>/data/local/tmp/magic/soft_reboot.log 2>&1 || setprop ctl.restart zygote >>/data/local/tmp/magic/soft_reboot.log 2>&1' >/dev/null 2>&1 &
+else
+    echo "ROOT_STAGE_SOFT_REBOOT_REPAIR=disabled"
+fi
 
+# ---------------------------------------------------------------------------
 # 6. su entry (PMX v1.6 style) + optional overlay fallback
 # ---------------------------------------------------------------------------
 SU_ENTRY_OK=0
-if [ "$SU_ENTRY" = "1" ] && [ -f "$D/su_entry.sh" ]; then
+if [ "$SU_ENTRY" = "1" ] && [ "$SU_COMPAT" = "1" ] && [ -f "$D/su_entry.sh" ]; then
     chmod 755 "$D/su_entry.sh" 2>/dev/null || true
     echo "SU_ENTRY=begin"
     if sh "$D/su_entry.sh" 2>&1; then
@@ -634,25 +605,61 @@ if [ "$SU_ENTRY" = "1" ] && [ -f "$D/su_entry.sh" ]; then
         echo "SU_ENTRY_RESULT=failed"
     fi
 elif [ "$SU_ENTRY" = "1" ]; then
-    echo "SU_ENTRY=skipped (su_entry.sh missing)"
+    echo "SU_ENTRY=skipped (su_compat=0 or su_entry.sh missing)"
 else
     echo "SU_ENTRY=disabled"
 fi
 
-SU_CHECK=""
-for _suc in /system/bin/su /product/bin/su "$ADB/ksu/bin/su" /debug_ramdisk/su; do
-    [ -x "$_suc" ] || continue
-    _check=$(timeout 5 "$_suc" -c 'id -u' 2>/dev/null || true)
-    if [ -n "$_check" ]; then
-        SU_CHECK="$_check"
-        echo "ROOT_STAGE_SU_USED=$_suc"
-        break
-    fi
-done
-[ -n "$SU_CHECK" ] || SU_CHECK=pending
+SU_CHECK=$(timeout 5 /system/bin/su -c 'id -u' 2>/dev/null || true)
+if [ -z "$SU_CHECK" ]; then
+    SU_CHECK=$(timeout 5 "$ADB/ksu/bin/su" -c 'id -u' 2>/dev/null || echo pending)
+fi
 echo "ROOT_STAGE_SU_CHECK=$SU_CHECK"
-echo "ROOT_STAGE_SU_BIN=$(for _suc in /system/bin/su /product/bin/su "$ADB/ksu/bin/su" /debug_ramdisk/su; do [ -e "$_suc" ] && printf '%s ' "$_suc"; done)"
+echo "ROOT_STAGE_SU_BIN=$(ls -l /system/bin/su 2>/dev/null | tr '\n' ' ' || echo missing)"
 echo "ROOT_STAGE_KSUD=$(ls -l "$ADB/ksud" 2>/dev/null | tr '\n' ' ' || echo missing)"
+
+if [ "$SU_OVERLAY" = "1" ] && [ "$SU_COMPAT" = "1" ] &&
+   [ -f "$D/su_optional.sh" ] && [ -x "$D/su_overlay_helper" ]; then
+    chmod 755 "$D/su_optional.sh" "$D/su_overlay_helper" 2>/dev/null || true
+    echo "SU_PATH_COMPAT=begin"
+    if sh "$D/su_optional.sh" enable 2>&1; then
+        echo "SU_PATH_COMPAT=namespace_helper_ok"
+        APP_PID=$(pidof com.aoki.magicroot 2>/dev/null | awk '{print $1}')
+        if [ -n "$APP_PID" ] && [ -x "$D/su_overlay_helper" ]; then
+            APP_SU=$(timeout 8 "$D/su_overlay_helper" "$APP_PID" run /system/bin/su -c 'id -u' 2>&1 || true)
+            echo "APP_NS_SU=$APP_SU"
+            APP_SU_EXT=$(timeout 8 "$D/su_overlay_helper" "$APP_PID" run /system_ext/bin/su -c 'id -u' 2>&1 || true)
+            echo "APP_NS_SU_EXT=$APP_SU_EXT"
+            APP_LS=$(timeout 8 "$D/su_overlay_helper" "$APP_PID" run /system/bin/ls -Z /system_ext/bin/su 2>&1 || true)
+            echo "APP_NS_LS=$APP_LS"
+            case "$APP_SU" in
+                *0*) ;;
+                *)
+                    echo "SU_PATH_COMPAT=namespace_helper_unverified"
+                    if [ -f "$D/su_path_compat.sh" ] && [ -x "$D/su_forward" ]; then
+                        chmod 755 "$D/su_forward" "$D/su_path_compat.sh" 2>/dev/null || true
+                        if [ -x /system/bin/su ]; then
+                            /system/bin/su -M -c "sh '$D/su_path_compat.sh'" 2>&1 || {
+                                echo "SU_PATH_COMPAT=global_failed"
+                                sh "$D/su_path_compat.sh" 2>&1 || echo "SU_PATH_COMPAT=failed"
+                            }
+                        else
+                            sh "$D/su_path_compat.sh" 2>&1 || echo "SU_PATH_COMPAT=failed"
+                        fi
+                    fi
+                    ;;
+            esac
+        fi
+    else
+        echo "SU_PATH_COMPAT=namespace_helper_failed"
+    fi
+elif [ "$SU_OVERLAY" = "1" ]; then
+    echo "SU_PATH_COMPAT=disabled (su_compat=0)"
+elif [ "$SU_ENTRY_OK" = "1" ]; then
+    echo "SU_PATH_COMPAT=disabled (su_entry kernel hooks active)"
+else
+    echo "SU_PATH_COMPAT=disabled"
+fi
 
 "$ADB/ksud" debug mark refresh >/dev/null 2>&1 || true
 

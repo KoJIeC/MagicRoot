@@ -56,10 +56,6 @@ alt_cb_patch_nops 0xffffffc08126bae8
 anon_inode_create_getfile 0xffffffc080702fe0
 anon_inode_getfile 0xffffffc08014565c
 arm64_use_ng_mappings 0xffffffc08254af8c
-audit_log_end 0xffffffc080545eb8
-audit_log_format 0xffffffc0802513c0
-audit_log_n_untrustedstring 0xffffffc0805457e4
-audit_log_start 0xffffffc080545360
 avc_has_perm 0xffffffc0800efc90
 avc_ss_reset 0xffffffc08089e3ec
 avtab_alloc 0xffffffc0808ac494
@@ -69,19 +65,11 @@ avtab_search_node 0xffffffc0800f3374
 avtab_search_node_next 0xffffffc0800f27dc
 bcmp 0xffffffc0800f15cc
 bin2hex 0xffffffc08097f4b0
-bpf_get_btf_vmlinux 0xffffffc0805bcb60
 bsearch 0xffffffc08010e0ec
-btf_find_by_name_kind 0xffffffc0805fd604
-btf_name_by_offset 0xffffffc0805fd76c
-btf_type_by_id 0xffffffc0805fd730
-btf_type_skip_modifiers 0xffffffc0805fdd04
 caches_clean_inval_pou 0xffffffc08026590c
-cap_capable 0xffffffc08088b474
-capable 0xffffffc080152cbc
 change_pid 0xffffffc080482f08
 commit_creds 0xffffffc0802ecb48
 cond_compute_av 0xffffffc0800f3268
-copy_from_kernel_nofault 0xffffffc080156e44
 copy_from_user_nofault 0xffffffc08064935c
 copy_to_kernel_nofault 0xffffffc0806491ec
 copy_to_user_nofault 0xffffffc0806494c4
@@ -93,7 +81,6 @@ d_path 0xffffffc080156aa8
 dcache_clean_inval_poc 0xffffffc080265ab8
 dentry_open 0xffffffc0806bd0f0
 dentry_path_raw 0xffffffc08027fad4
-do_syslog 0xffffffc0804d0c40
 down_read 0xffffffc081275838
 down_read_trylock 0xffffffc08015d70c
 down_write 0xffffffc081275e90
@@ -120,7 +107,6 @@ fsnotify_destroy_mark 0xffffffc080358890
 fsnotify_init_mark 0xffffffc0807007c4
 fsnotify_put_group 0xffffffc0806ff2d0
 fsnotify_put_mark 0xffffffc08035ffb4
-full_name_hash 0xffffffc08013ba5c
 generic_file_llseek 0xffffffc08033ec20
 get_free_pages_noprof 0xffffffc080101cc8
 get_pid_task 0xffffffc0800f12d8
@@ -129,17 +115,13 @@ get_unused_fd_flags 0xffffffc0800f51e4
 groups_alloc 0xffffffc08048cd0c
 groups_free 0xffffffc0802ec88c
 groups_sort 0xffffffc08048cdd4
-hex_to_bin 0xffffffc08097f3a0
 ihold 0xffffffc08014570c
 init_cred 0xffffffc082573880
 init_mm 0xffffffc0826254c0
 init_pid_ns 0xffffffc082573370
 init_task 0xffffffc08255dac0
-init_user_ns 0xffffffc082572138
 init_uts_ns 0xffffffc0826e9c48
 init_wait_entry 0xffffffc080280cc4
-inode_owner_or_capable 0xffffffc08029982c
-install_session_keyring_to_cred 0xffffffc0808878ac
 iput 0xffffffc080106dbc
 iterate_dir 0xffffffc0802f8094
 kallsyms_lookup 0xffffffc08052c93c
@@ -162,9 +144,7 @@ kstrdup 0xffffffc080188ba4
 kstrtouint 0xffffffc08097fb78
 kstrtoull 0xffffffc0802c2664
 ksys_unshare 0xffffffc08045d320
-kthread_create_on_node 0xffffffc080485a54
 ktime_get 0xffffffc08012183c
-ktime_get_with_offset 0xffffffc0800ffecc
 kvfree 0xffffffc080165a48
 kvfree_call_rcu 0xffffffc080163f74
 kvrealloc_noprof 0xffffffc08065a45c
@@ -176,8 +156,6 @@ memstart_addr 0xffffffc08193af78
 mls_compute_context_len 0xffffffc0808b7b48
 mls_context_to_sid 0xffffffc080156364
 mls_sid_to_context 0xffffffc0808b7d20
-mnt_drop_write 0xffffffc0801196a4
-mnt_want_write 0xffffffc080119870
 mntns_operations 0xffffffc0812fc168
 module_put 0xffffffc08019f18c
 mutex_lock 0xffffffc081271b88
@@ -185,11 +163,9 @@ mutex_lock_interruptible 0xffffffc081272290
 mutex_unlock 0xffffffc081271c78
 noop_llseek 0xffffffc0806be388
 ns_get_path 0xffffffc0802edb50
-ns_to_timespec64 0xffffffc0801329ec
 override_creds 0xffffffc0802994f4
 param_ops_bool 0xffffffc0812d1290
 param_ops_charp 0xffffffc0812d1270
-param_ops_string 0xffffffc0812d1330
 path_get 0xffffffc080145a88
 path_mount 0xffffffc0806d71cc
 path_put 0xffffffc08019f760
@@ -215,7 +191,6 @@ security_bounded_transition 0xffffffc0808b38bc
 security_release_secctx 0xffffffc08031a1bc
 security_secctx_to_secid 0xffffffc08089861c
 security_secid_to_secctx 0xffffffc080251724
-security_validate_transition 0xffffffc0808b3898
 selinux_blob_sizes 0xffffffc08194d868
 selinux_state 0xffffffc0827e7a60
 selinux_status_update_policyload 0xffffffc0808aa944
@@ -244,7 +219,6 @@ strcmp 0xffffffc08024ba90
 strlen 0xffffffc08027a6c0
 strncasecmp 0xffffffc080138ebc
 strncmp 0xffffffc08027a860
-strncpy 0xffffffc08024aed8
 strncpy_from_user 0xffffffc080165634
 strncpy_from_user_nofault 0xffffffc0802e6124
 strndup_user 0xffffffc080167cd8
@@ -271,4 +245,3 @@ uts_sem 0xffffffc082572928
 vfree 0xffffffc0800b8e24
 vmalloc_noprof 0xffffffc0801f2e68
 vzalloc_noprof 0xffffffc08033fe74
-wake_up_process 0xffffffc080117e64

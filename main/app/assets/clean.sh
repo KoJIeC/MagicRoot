@@ -17,6 +17,21 @@ pkill -9 -f '[s]u_optional' 2>/dev/null
 pkill -9 -f "$D/run.sh" 2>/dev/null
 sleep 1
 
+echo "== 清理可选 su overlay =="
+# 只有 root 才可能撤销 overlay / 删除 /data/adb 下的包装目录。
+if [ "$UID_NOW" = "0" ]; then
+    if [ -f "$D/su_optional.sh" ]; then
+        sh "$D/su_optional.sh" disable >/dev/null 2>&1 || true
+    else
+        for t in /system_ext/bin /system/xbin /system/bin; do
+            if awk -v t="$t" '$2 == t && $1 == "magicroot-su" && $3 == "overlay" { found=1 } END { exit !found }' /proc/mounts 2>/dev/null; then
+                umount "$t" 2>/dev/null || true
+            fi
+        done
+    fi
+    rm -rf /data/adb/magicroot 2>/dev/null || true
+fi
+
 # ---------------------------------------------------------------------------
 # CVE-2026-98260 second chain (opt-in, experimental).  Only runs when a 98260
 # deployment / parked marker exists; only affects this chain and only removes
@@ -24,10 +39,9 @@ sleep 1
 # kept (killing it can reboot the phone).  It must only run from the explicit clean action.
 # The same-boot PARKED guard marker is preserved (see $D/.98260-parked below).
 # ---------------------------------------------------------------------------
-if [ -d "$D/98260" ] || [ -d "$D/98260-6138" ] || [ -f "$D/.98260-parked" ] || [ -f /data/local/tmp/.magicroot-98260-parked ] \
+if [ -d "$D/98260" ] || [ -d "$D/98260-6138" ] || [ -d "$D/98260-117" ] || [ -f "$D/.98260-parked" ] || [ -f /data/local/tmp/.magicroot-98260-parked ] \
         || [ -S /data/local/tmp/pc98260-root.sock ] || [ -S /data/local/tmp/pc98260-root2.sock ] \
         || pidof exploit-android-key-ptr >/dev/null 2>&1 \
-        || pidof cve98260_plant >/dev/null 2>&1 \
         || ps -A 2>/dev/null | grep -q '[e]xploit-android'; then
     echo "== 清理 98260 链 =="
     # P0: if a PARKED marker matches the CURRENT boot, the kernel may still hold a
@@ -65,15 +79,6 @@ if [ -d "$D/98260" ] || [ -d "$D/98260-6138" ] || [ -f "$D/.98260-parked" ] || [
             # Do not SIGKILL the exploit parent: last_kmsg shows init reaping a
             # timer-UAF zombie when the parent dies (rb_next/posix_cpu_timers_exit).
             # Stop the service by unlinking its socket and keep the process parked.
-            #
-            # u:r:ksu:s0 / u:r:shell:s0 cannot unlink a live rootd socket on this
-            # SELinux policy.  The rootd child itself runs with the exploit's
-            # system_server-ish context and can unlink it; use pc98260-su first.
-            _98260_rootd_su="$D/pc98260-su"
-            if [ -x "$_98260_rootd_su" ] && [ -S /data/local/tmp/pc98260-root.sock ]; then
-                echo "CLEAN_98260_ROOTD_SU=pc98260-su"
-                timeout 5 "$_98260_rootd_su" -c "rm -f /data/local/tmp/pc98260-root.sock /data/local/tmp/pc98260-root2.sock" 2>/dev/null || true
-            fi
             "$_98260_su" -c "rm -f /data/local/tmp/pc98260-root.sock /data/local/tmp/pc98260-root2.sock" 2>/dev/null || true
             if [ ! -S /data/local/tmp/pc98260-root.sock ] && [ ! -S /data/local/tmp/pc98260-root2.sock ]; then
                 echo "CLEAN_98260_ROOTD_SOFT_CLEANED=1 reason=zombie_reap_panic"
@@ -106,7 +111,7 @@ if [ -d "$D/98260" ] || [ -d "$D/98260-6138" ] || [ -f "$D/.98260-parked" ] || [
             _98260_rootd_cleaned=1
         fi
     fi
-    _98260_sums="$D/98260/SHA256SUMS.txt $D/98260-6138/SHA256SUMS.txt"
+    _98260_sums="$D/98260/SHA256SUMS.txt $D/98260-6138/SHA256SUMS.txt $D/98260-117/SHA256SUMS.txt"
     for _98260_n in exploit-android-perf exploit-android-perf-chain exploit-android-key-ptr pc98260-su; do
         _98260_f="/data/local/tmp/$_98260_n"
         _98260_want=""
@@ -134,21 +139,7 @@ if [ -d "$D/98260" ] || [ -d "$D/98260-6138" ] || [ -f "$D/.98260-parked" ] || [
             printf '%s\n' "$_98260_pm" > /data/local/tmp/.magicroot-98260-parked 2>/dev/null || true
         fi
     fi
-    if [ "${MAGICROOT_KEEP_ROOTD:-0}" = "1" ] || [ -f "$D/.keep-rootd-user" ] \
-            || [ -f "$D/.h1c-rootd-only" ]; then
-        echo "CLEAN_H1C_SOCKET_KEPT=user_keep_or_rootd_only"
-    else
-        for _h1c_sock in /data/local/tmp/cve98260-h1c-*.sock; do
-            [ -S "$_h1c_sock" ] || continue
-            rm -f "$_h1c_sock" 2>/dev/null || true
-            if [ -S "$_h1c_sock" ]; then
-                echo "CLEAN_H1C_SOCKET_KEPT=$_h1c_sock reason=remove_denied"
-            else
-                echo "CLEAN_H1C_SOCKET_REMOVED=$_h1c_sock"
-            fi
-        done
-    fi
-    rm -rf "$D/98260" "$D/98260-6138" "$D/98260-h1c"
+    rm -rf "$D/98260" "$D/98260-6138" "$D/98260-117"
     echo "CLEAN_98260=ok rootd_cleaned=$_98260_rootd_cleaned rootd_soft_cleaned=1"
     echo "CLEAN_98260_KEPT=/data/local/tmp/.magicroot-98260-parked (same-boot retry guard; restart the phone to clear)"
     fi
