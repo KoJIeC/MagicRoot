@@ -21,7 +21,7 @@ jobs:
         run: |
           $sdkmanager = "$env:ANDROID_SDK_ROOT\cmdline-tools\latest\bin\sdkmanager.bat"
           "y`ny`ny`ny`ny`ny" | & $sdkmanager "platforms;android-36" "build-tools;36.0.0"
-          (Get-Content ./main/app/build.ps1) -replace "android-37", "android-36" -replace "37\.0\.0", "36.0.0" | Set-Content ./main/app/build.ps1
+          (Get-Content ./main/app/build.ps1) -replace "\b37\b", "36" | Set-Content ./main/app/build.ps1
 
       - name: Generate Keystore
         shell: pwsh
