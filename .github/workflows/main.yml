@@ -31,6 +31,8 @@ jobs:
       - name: Add Shizuku API & Build APK
         shell: pwsh
         run: |
+          Remove-Item -Path "./main/app/assets/dexopt" -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item -Path "./main/app/assets/*.prof*" -Force -ErrorAction SilentlyContinue
           $gradleFile = "./main/compose-app/app/build.gradle.kts"
           if (-not (Test-Path $gradleFile)) { $gradleFile = "./main/compose-app/app/build.gradle" }
           $content = Get-Content $gradleFile -Raw
