@@ -1,0 +1,39 @@
+name: Build MagicRoot APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 37 & Build-Tools 37.0.0
+        run: |
+          sdkmanager "platforms;android-37" "build-tools;37.0.0"
+
+      - name: Generate Keystore
+        run: |
+          keytool -genkey -v -keystore release.keystore -alias magicroot -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -dname "CN=MagicRoot, OU=Dev, O=MagicRoot, L=City, S=State, C=RU"
+
+      - name: Build APK
+        shell: pwsh
+        run: |
+          ./main/app/build.ps1 -Sdk "$env:ANDROID_SDK_ROOT" -Jdk "$env:JAVA_HOME" -Keystore "./release.keystore" -StorePass "123456" -KeyAlias "magicroot" -KeyPass "123456"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MagicRoot-APK
+          path: '**/*.apk'
