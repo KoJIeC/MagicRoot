@@ -16,14 +16,18 @@ jobs:
           distribution: 'temurin'
           java-version: '25'
 
-      - name: Install Android SDK 37 & Build-Tools 37.0.0
+      - name: Install Android SDK & Build-Tools
         shell: pwsh
         run: |
           $sdkmanager = "$env:ANDROID_SDK_ROOT\cmdline-tools\latest\bin\sdkmanager.bat"
-          if (-not (Test-Path $sdkmanager)) {
-            $sdkmanager = Get-ChildItem -Path "$env:ANDROID_SDK_ROOT\cmdline-tools" -Filter "sdkmanager.bat" -Recurse | Select-Object -First 1 -ExpandProperty FullName
-          }
-          "y`ny`ny`ny`ny`ny" | & $sdkmanager "platforms;android-37" "build-tools;37.0.0"
+          $list = & $sdkmanager --list
+          $plat = ($list | Select-String -Pattern "platforms;android-3[5-9][^\s]*" | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -Last 1)
+          $bt = ($list | Select-String -Pattern "build-tools;3[5-9]\.[0-9]+\.[0-9]+" | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -Last 1)
+          Write-Host "Installing $plat and $bt"
+          "y`ny`ny`ny`ny`ny" | & $sdkmanager "$plat" "$bt"
+          $ver = $plat -replace "platforms;android-", ""
+          $btVer = $bt -replace "build-tools;", ""
+          (Get-Content ./main/app/build.ps1) -replace "android-37", "android-$ver" -replace "37\.0\.0", "$btVer" | Set-Content ./main/app/build.ps1
 
       - name: Generate Keystore
         shell: pwsh
