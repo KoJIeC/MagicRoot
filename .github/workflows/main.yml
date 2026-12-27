@@ -16,14 +16,17 @@ jobs:
           distribution: 'temurin'
           java-version: '25'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android SDK 37 & Build-Tools 37.0.0
+        shell: pwsh
         run: |
-          sdkmanager "platforms;android-37" "build-tools;37.0.0"
+          $sdkmanager = "$env:ANDROID_SDK_ROOT\cmdline-tools\latest\bin\sdkmanager.bat"
+          if (-not (Test-Path $sdkmanager)) {
+            $sdkmanager = Get-ChildItem -Path "$env:ANDROID_SDK_ROOT\cmdline-tools" -Filter "sdkmanager.bat" -Recurse | Select-Object -First 1 -ExpandProperty FullName
+          }
+          "y`ny`ny`ny`ny`ny" | & $sdkmanager "platforms;android-37" "build-tools;37.0.0"
 
       - name: Generate Keystore
+        shell: pwsh
         run: |
           keytool -genkey -v -keystore release.keystore -alias magicroot -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -dname "CN=MagicRoot, OU=Dev, O=MagicRoot, L=City, S=State, C=RU"
 
