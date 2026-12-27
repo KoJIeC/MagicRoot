@@ -28,9 +28,15 @@ jobs:
         run: |
           keytool -genkey -v -keystore release.keystore -alias magicroot -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -dname "CN=MagicRoot, OU=Dev, O=MagicRoot, L=City, S=State, C=RU"
 
-      - name: Build APK
+      - name: Add Shizuku API & Build APK
         shell: pwsh
         run: |
+          $gradleFile = "./main/compose-app/app/build.gradle.kts"
+          if (-not (Test-Path $gradleFile)) { $gradleFile = "./main/compose-app/app/build.gradle" }
+          $content = Get-Content $gradleFile -Raw
+          $shizukuDeps = "`nimplementation(`"dev.rikka.shizuku:api:13.1.5`")`nimplementation(`"dev.rikka.shizuku:provider:13.1.5`")`n"
+          $content = $content -replace "dependencies\s*\{", "dependencies {$shizukuDeps"
+          Set-Content $gradleFile $content
           ./main/app/build.ps1 -Sdk "$env:ANDROID_SDK_ROOT" -Jdk "$env:JAVA_HOME" -Keystore "./release.keystore" -StorePass "123456" -KeyAlias "magicroot" -KeyPass "123456"
 
       - name: Upload APK
